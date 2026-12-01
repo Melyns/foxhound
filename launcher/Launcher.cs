@@ -453,7 +453,7 @@ namespace Foxhound
                 new Opt("dlss", "DLSS", false, "balanced",
                     new string[] { "off", "dlaa", "quality", "balanced", "performance" },
                     new string[] { "Off (the title's own upscaling)", "DLAA (scene at full size)", "Quality (scene at 67%)", "Balanced (scene at 58%)", "Performance (scene at 50%)" },
-                    "NVIDIA RTX cards, both profiles (on Series S it takes the place of the title's own upscaling to 1080p). Needs the folder of NVIDIA's Streamline SDK (set above; NVIDIA's licence does not let it be shipped here). A smaller scene is less work for the card; where the processor is the limit it changes nothing."),
+                    "NVIDIA RTX cards, both profiles (on Series S it takes the place of the title's own upscaling to 1080p). Needs the folder of NVIDIA's Streamline SDK (set above; NVIDIA's licence does not let it be shipped here). A smaller scene is less work for the card."),
                 new Opt("framegen", "Frame Generation", false, "0",
                     card.Rtx50 ? new string[] { "0", "1", "3", "4", "fsr", "lossless" } : new string[] { "0", "1", "fsr", "lossless" },
                     card.Rtx50
@@ -824,9 +824,9 @@ namespace Foxhound
             Hint = new Label();
             Hint.Font = Theme.Small; Hint.ForeColor = Theme.Dim; Hint.BackColor = Theme.Back;
             Hint.Location = new Point(0, y + 4);
-            Hint.Size = new Size(width, 64);
+            Hint.Size = new Size(width, 32);
             Controls.Add(Hint);
-            Height = y + 72;
+            Height = y + 40;
             Fill();
             foreach (Opt o in options) atStart[o.Key] = store.Get(o.Key, o.Otherwise);
         }
@@ -1304,19 +1304,19 @@ namespace Foxhound
             BackColor = Theme.Back;
             AutoScaleMode = AutoScaleMode.None;
             const int w = 600, x = 28;
-            int y = 88;
+            int y = 16;
             gameBox = PathRow("Game folder", x, y, w, PickGame);
             y += 34;
             streamlineBox = PathRow("Streamline folder", x, y, w, PickStreamline);
             y += 34;
             cacheBox = PathRow("Cache folder", x, y, w, PickCache);
-            y += 42;
+            y += 34;
             if (!store.Has("resolution") && card.Gb > 0 && card.Gb < 11) store.Set("resolution", "1080");
-            if (!store.Has("dlss") && Settings.StreamlineDir(store).Length == 0) FindStreamline();
+            if (Settings.StreamlineDir(store).Length == 0) FindStreamline();
             panel = new OptionsPanel(store, card, false, w);
             panel.Location = new Point(x, y);
             y += panel.Height + 4;
-            Label extraLabel = Theme.Label("Further switches", Theme.Body, Theme.Text);
+            Label extraLabel = Theme.Label("Flags", Theme.Body, Theme.Text);
             extraLabel.Location = new Point(x, y + 4);
             extraBox = new TextBox();
             extraBox.Multiline = true; extraBox.ScrollBars = ScrollBars.Vertical;
@@ -1326,22 +1326,28 @@ namespace Foxhound
             extraBox.Text = store.Get("extra", "").Replace("\n", "\r\n");
             extraBox.Enter += delegate { panel.Hint.Text = "One NAME=value a line, for example AMBIENT=0.6 (VICTORY_ is put in front). The switches are described in the README and in the code where each is read. They override the lists above."; };
             extraBox.Leave += delegate { store.Set("extra", extraBox.Text.Replace("\r", "")); store.Save(); };
-            y += 60;
+            y += 54;
             status = new Label();
             status.Font = Theme.Small; status.ForeColor = Theme.Accent;
             status.Location = new Point(x, y); status.Size = new Size(w, 34);
-            y += 38;
+            y += 34;
             Button play = Theme.Button("Play", true);
             play.Location = new Point(x, y); play.Size = new Size(120, 40);
             play.Click += delegate { Play(); };
+            Button buildShaders = Theme.Button("Build Shaders", false);
+            buildShaders.Location = new Point(x + 132, y + 3); buildShaders.Width = 118;
+            buildShaders.Click += delegate { BuildShaders(); };
+            Button buildPipelines = Theme.Button("Build Pipelines", false);
+            buildPipelines.Location = new Point(x + 262, y + 3); buildPipelines.Width = 118;
+            buildPipelines.Click += delegate { BuildPipelines(); };
             Button keys = Theme.Button("Controls", false);
-            keys.Location = new Point(x + 132, y + 3); keys.Width = 104;
+            keys.Location = new Point(x + 392, y + 3); keys.Width = 104;
             keys.Click += delegate { using (ControlsForm f = new ControlsForm(false)) f.ShowDialog(this); };
             Button logs = Theme.Button("Logs", false);
-            logs.Location = new Point(x + 248, y + 3); logs.Width = 64;
+            logs.Location = new Point(x + 508, y + 3); logs.Width = 64;
             logs.Click += delegate { Directory.CreateDirectory(Store.LogDir); Process.Start("explorer.exe", "\"" + Store.LogDir + "\""); };
-            Controls.AddRange(new Control[] { panel, extraLabel, extraBox, status, play, keys, logs });
-            ClientSize = new Size(w + 2 * x, y + 62);
+            Controls.AddRange(new Control[] { panel, extraLabel, extraBox, status, play, buildShaders, buildPipelines, keys, logs });
+            ClientSize = new Size(w + 2 * x, y + 46);
             AcceptButton = play;
             watch.Interval = 40;
             watch.Tick += delegate { Watch(); };
@@ -1491,11 +1497,11 @@ namespace Foxhound
 
         void FindStreamline()
         {
-            foreach (string guess in new string[] { Environment.GetEnvironmentVariable("VICTORY_STREAMLINE_DIR"), Path.Combine(here, "streamline") })
+            foreach (string guess in new string[] { Environment.GetEnvironmentVariable("VICTORY_STREAMLINE_DIR"), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "foxhound", "Streamline"), Path.Combine(here, "streamline") })
             {
                 if (string.IsNullOrEmpty(guess) || !Directory.Exists(guess)) continue;
                 string found = InterposerFolder(guess, 3);
-                if (found != null) { store.Set("streamline_dir", found); return; }
+                if (found != null) { store.Set("streamline_dir", found); if (store.Get("dlss", "off") == "off") store.Set("dlss", "balanced"); store.Save(); return; }
             }
             if (!store.Has("dlss")) store.Set("dlss", "off");
         }
@@ -1559,14 +1565,165 @@ namespace Foxhound
             env["VICTORY_GAME_DIR"] = Path.GetDirectoryName(exe);
             string console = Settings.SeriesS(store) ? "series-s" : "series-x";
             cancelled = false;
+            // Manual build controls: shader preparation and pipeline warming no longer run
+            // automatically. Play starts the title directly.
+            if (prepareOnly)
+            {
+                loading = new LoadingForm();
+                loading.Skipped += delegate { EndProcess(tool); };
+                loading.Cancelled += delegate { cancelled = true; EndProcess(tool); EndProcess(game); };
+                loading.Show();
+                Hide();
+                Thread pt = new Thread(delegate() { Prepare(exe, console, env, fetchD3d12); });
+                pt.IsBackground = true;
+                pt.Start();
+                return;
+            }
+            if (fetchD3d12)
+            {
+                Thread ft = new Thread(delegate()
+                {
+                    try
+                    {
+                        Directory.CreateDirectory(Store.LogDir);
+                        int got = RunTool("get-d3d12", env, Path.Combine(Store.LogDir, "get-d3d12.log"), delegate(string line) { });
+                        if (cancelled) { Ui(delegate { BackToLauncher("Cancelled."); }); return; }
+                        if (got != 0 || D3d12Check.Missing(here)) { Ui(delegate { BackToLauncher("Microsoft's Direct3D 12 runtime could not be fetched (see get-d3d12.log under Logs)."); }); return; }
+                        Ui(delegate { Start(exe, console, env); });
+                    }
+                    catch (Exception e)
+                    {
+                        Ui(delegate { BackToLauncher("Could not prepare: " + e.Message); });
+                    }
+                });
+                ft.IsBackground = true;
+                ft.Start();
+                return;
+            }
+            Start(exe, console, env);
+        }
+
+        // Manual build of the title's shaders into the cache (reuses the incremental cache).
+        void BuildShaders()
+        {
+            if (game != null || loading != null || tool != null) return;
+            store.Set("extra", extraBox.Text.Replace("\r", ""));
+            store.Save();
+            if (!File.Exists(Victory)) { status.Text = "victory.exe is not beside this launcher."; return; }
+            string exe = store.Get("game_exe", "");
+            if (exe.Length == 0 || !File.Exists(exe)) { PickGame(); exe = store.Get("game_exe", ""); if (exe.Length == 0 || !File.Exists(exe)) return; }
+            Dictionary<string, string> env = Settings.Environment_(store, card);
+            env["VICTORY_GAME_DIR"] = Path.GetDirectoryName(exe);
+            string console = Settings.SeriesS(store) ? "series-s" : "series-x";
+            Dictionary<string, string> toolEnv = new Dictionary<string, string>(env, StringComparer.OrdinalIgnoreCase);
+            if (!card.Amd) toolEnv["VICTORY_HOST_WAVE"] = "32";
+            cancelled = false;
             loading = new LoadingForm();
-            loading.Skipped += delegate { EndProcess(tool); };
-            loading.Cancelled += delegate { cancelled = true; EndProcess(tool); EndProcess(game); };
+            loading.Skipped += delegate { /* no skip for a manual build */ };
+            loading.Cancelled += delegate { cancelled = true; EndProcess(tool); };
             loading.Show();
             Hide();
-            Thread t = new Thread(delegate() { Prepare(exe, console, env, fetchD3d12); });
+            Thread t = new Thread(delegate() { BuildShadersWorker(exe, toolEnv); });
             t.IsBackground = true;
             t.Start();
+        }
+
+        void BuildShadersWorker(string exe, Dictionary<string, string> toolEnv)
+        {
+            try
+            {
+                Directory.CreateDirectory(Store.LogDir);
+                int total = 0;
+                int.TryParse(store.Get("shader_total", "0"), out total);
+                if (total == 0) total = 25758;
+                int last = 0;
+                string prepLog = Path.Combine(Store.LogDir, "prepare.log");
+                File.WriteAllText(prepLog, "");
+                DateTime began = DateTime.Now;
+                Stage("Translating the title's shaders", "Rebuilds only outdated translations.", -1, 0);
+                int code = RunTool("shaders \"" + Path.GetDirectoryName(exe) + "\"", toolEnv, prepLog, delegate(string line)
+                {
+                    Match m = Regex.Match(line, @"^(\d+) shaders in the cache");
+                    if (!m.Success) return;
+                    last = int.Parse(m.Groups[1].Value);
+                    Stage("Translating the title's shaders", string.Format("{0:N0} shaders done, {1:0} s.", last, (DateTime.Now - began).TotalSeconds), last, total);
+                });
+                if (cancelled) { Ui(delegate { BackToLauncher("Cancelled."); }); return; }
+                if (code != 0) { Ui(delegate { BackToLauncher("The shaders could not be translated (see prepare.log under Logs)."); }); return; }
+                if (last > 0) { int tt = last; Ui(delegate { store.Set("shader_total", tt.ToString()); store.Save(); }); }
+                Ui(delegate
+                {
+                    if (loading != null) { loading.Close(); loading = null; }
+                    status.Text = string.Format("Shaders built: {0:N0} in the cache.", last);
+                    Show();
+                    Activate();
+                });
+            }
+            catch (Exception e)
+            {
+                Ui(delegate { BackToLauncher("Could not build shaders: " + e.Message); });
+            }
+        }
+
+        // Manual build of the pipelines earlier runs recorded.
+        void BuildPipelines()
+        {
+            if (game != null || loading != null || tool != null) return;
+            store.Set("extra", extraBox.Text.Replace("\r", ""));
+            store.Save();
+            if (!File.Exists(Victory)) { status.Text = "victory.exe is not beside this launcher."; return; }
+            Dictionary<string, string> env = Settings.Environment_(store, card);
+            Dictionary<string, string> toolEnv = new Dictionary<string, string>(env, StringComparer.OrdinalIgnoreCase);
+            if (!card.Amd) toolEnv["VICTORY_HOST_WAVE"] = "32";
+            cancelled = false;
+            loading = new LoadingForm();
+            loading.Cancelled += delegate { cancelled = true; EndProcess(tool); };
+            loading.Show();
+            Hide();
+            Thread t = new Thread(delegate() { BuildPipelinesWorker(toolEnv); });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        void BuildPipelinesWorker(Dictionary<string, string> toolEnv)
+        {
+            try
+            {
+                Directory.CreateDirectory(Store.LogDir);
+                string prepLog = Path.Combine(Store.LogDir, "prepare.log");
+                File.WriteAllText(prepLog, "");
+                DateTime began = DateTime.Now;
+                int known = -1;
+                Stage("Compiling pipelines", "Compiles previously recorded pipelines.", -1, 0);
+                Ui(delegate { if (loading != null) loading.CanSkip(false); });
+                RunTool("warm", toolEnv, prepLog, delegate(string line)
+                {
+                    Match k = Regex.Match(line, @"^(\d+) pipelines known");
+                    if (k.Success) known = int.Parse(k.Groups[1].Value);
+                    Match m = Regex.Match(line, @"^(\d+) of (\d+), ");
+                    if (!m.Success) return;
+                    int done = int.Parse(m.Groups[1].Value), all = int.Parse(m.Groups[2].Value);
+                    double spent = (DateTime.Now - began).TotalSeconds;
+                    double left = done > 0 ? spent * (all - done) / done : 0;
+                    string rest = left >= 90 ? string.Format("about {0:0} minutes left", left / 60) : string.Format("about {0:0} s left", left);
+                    Stage("Compiling pipelines", string.Format("{0:N0} of {1:N0}, {2}.", done, all, rest), done, all);
+                });
+                if (cancelled) { Ui(delegate { BackToLauncher("Cancelled."); }); return; }
+                Ui(delegate
+                {
+                    if (loading != null) { loading.Close(); loading = null; }
+                    if (known == 0)
+                        status.Text = "No pipelines are available.";
+                    else
+                        status.Text = "Pipelines built.";
+                    Show();
+                    Activate();
+                });
+            }
+            catch (Exception e)
+            {
+                Ui(delegate { BackToLauncher("Could not build pipelines: " + e.Message); });
+            }
         }
 
         void Ui(Action a)
@@ -1597,12 +1754,13 @@ namespace Foxhound
                 // The tools cannot ask the card as a run does: NVIDIA and Intel cards run waves of
                 // 32 lanes, AMD cards the console's 64.
                 if (!card.Amd) toolEnv["VICTORY_HOST_WAVE"] = "32";
-                FileInfo layer = new FileInfo(Victory);
                 List<string> parts = new List<string>();
                 foreach (KeyValuePair<string, string> p in toolEnv)
                     if (Array.IndexOf(Settings.NotOfShaders, p.Key.ToUpperInvariant()) < 0) parts.Add(p.Key + "=" + p.Value);
                 parts.Sort(StringComparer.Ordinal);
-                string stamp = layer.Length + " " + layer.LastWriteTimeUtc.Ticks + " " + Path.GetDirectoryName(exe) + " " + string.Join(" ", parts.ToArray());
+                // Cache validity depends on the actual inputs (game folder and switches), never on
+                // the launcher's or Foxhound's executable size or timestamp.
+                string stamp = Path.GetDirectoryName(exe) + " " + string.Join(" ", parts.ToArray());
                 string stampFile = Path.Combine(Store.Dir, "prepared.txt");
                 string before = File.Exists(stampFile) ? File.ReadAllText(stampFile) : "";
                 string prepLog = Path.Combine(Store.LogDir, "prepare.log");

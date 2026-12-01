@@ -443,8 +443,9 @@ The diagnostics build (frame timelines, captures, GPU timing) is optional:
    Check it without the title: `target\release\victory.exe upscaler-check --device` (and `--present` for Frame
    Generation). Details: [docs/dlss.md](docs/dlss.md). Without Streamline the launcher runs without DLSS.
 
-3. **Nothing else.** The launcher translates the shaders and compiles the pipelines before each start
-   (`-PrepareOnly` does only that; `-NoPrepare` skips it).
+3. **Nothing else.** The launcher starts the title directly. Shader translation and pipeline
+   compilation are run manually with the launcher's "Build Shaders" and "Build Pipelines" buttons
+   (`-PrepareOnly` does both; `-NoPrepare` skips them).
 
 ## Run
 
@@ -474,11 +475,13 @@ Logs go to `%LOCALAPPDATA%\victory\logs`, saves to `%LOCALAPPDATA%\victory\data`
 
 ### Shaders and pipelines
 
-Before the game window opens the launcher runs `victory.exe shaders` (the title's shaders translated, once per
-build of foxhound and per set of switches: 2-4 minutes) and `victory.exe warm` (every pipeline that earlier sessions
-asked for, compiled by the GPU driver: seconds, or minutes after a new build or driver). It runs both with the
-switches of the run itself; translations made with other switches are not found by the run. Runs write down every
-pipeline the title makes (`VICTORY_PIPELINE_BOOK=1`), so a scene stutters at most the first time it is ever seen.
+Shader translation and pipeline warming are no longer automatic: the launcher's "Build Shaders" and "Build
+Pipelines" buttons run `victory.exe shaders` (the title's shaders translated, once per build of foxhound and per
+set of switches: 2-4 minutes) and `victory.exe warm` (every pipeline that earlier sessions asked for, compiled by
+the GPU driver: seconds, or minutes after a new build or driver). Both use the switches of the run itself;
+translations made with other switches are not found by the run. Play starts the title directly. Runs write down
+every pipeline the title makes (`VICTORY_PIPELINE_BOOK=1`), so a scene stutters at most the first time it is ever
+seen.
 
 The NVIDIA driver keeps its compiled pipelines **per program path**: a build run from another folder starts cold.
 

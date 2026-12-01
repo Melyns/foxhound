@@ -38,13 +38,15 @@ Start
    and Windows' GPU scheduling. It shows what it found and what it would
    set, and sets it only if you agree. Measured on one PC (RTX 4070 SUPER
    12 GB, 1440p); for other hardware its choices are rules, not tests.
-   - First time, and after an update of Foxhound: the title's shaders are
-     translated behind a loading screen (2 to 5 minutes).
-   - Every time: the pipelines earlier runs asked for are compiled (seconds;
-     minutes after an update of Foxhound or of the graphics driver).
+   - "Build Shaders": translates the title's shaders into the cache (2 to 5
+     minutes; only outdated translations are rebuilt).
+   - "Build Pipelines": compiles the pipelines earlier runs recorded (seconds;
+     minutes after an update of Foxhound or of the graphics driver). Reports
+     when none are available.
+   - Play starts the title directly. Neither build runs automatically.
    - The first time you reach a scene, its pipelines are compiled while you
      play (short hitches). They are remembered; the next start compiles them
-     ahead.
+     ahead (via "Build Pipelines").
 5. While playing, F1 opens the settings. Each one says whether it takes
    effect "at once" or "after restart". "Controls", "Restart the game" and
    "Quit the game" are there too.
