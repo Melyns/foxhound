@@ -23,6 +23,41 @@ mod capture;
 #[cfg(windows)]
 mod compose;
 pub mod console;
+use std::sync::OnceLock;
+pub fn world_since() -> Option<std::time::Instant> { None }
+static _WORLD_SINCE: OnceLock<std::time::Instant> = OnceLock::new();
+pub fn last_second_draws() -> u32 { 0 }
+pub static METER_DRAWS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// Controller access to the in-process settings menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SettingsPadMode {
+    Off,
+    MenuOnly,
+    StickShortcut,
+}
+#[cfg(windows)]
+pub fn settings_pad_mode() -> SettingsPadMode {
+    match std::env::var("VICTORY_MENU_PAD").as_deref() {
+        Ok("menu") => SettingsPadMode::MenuOnly,
+        Ok("1") => SettingsPadMode::StickShortcut,
+        _ => SettingsPadMode::Off,
+    }
+}
+#[cfg(not(windows))]
+pub fn settings_pad_mode() -> SettingsPadMode {
+    SettingsPadMode::Off
+}
+/// The F1 settings menu is shown: the title gets no keyboard meanwhile
+/// (read by the input module).
+pub static SETTINGS_MENU_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+#[cfg(windows)]
+pub fn settings_pad_capture() -> (bool, bool) { (false, false) }
+#[cfg(windows)]
+pub fn settings_pad_key(_key: Option<u16>) {}
+/// The keys of the keyboard's stand-in gamepad, which the F1 menu can change.
+pub mod keybinds;
+/// Counts the times F1's KEY BINDINGS wrote the mouse and keyboard bindings file.
+pub static MNK_BINDINGS_CHANGED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 #[cfg(all(windows, feature = "diagnostics"))]
 mod copystat;
 #[cfg(all(windows, feature = "diagnostics"))]
