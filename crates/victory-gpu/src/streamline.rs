@@ -440,6 +440,10 @@ static FG_STATUS: AtomicU32 = AtomicU32::new(0);
 /// Presents with frame generation on, and frames it showed, in all.
 static FG_ON_ALL: AtomicU64 = AtomicU64::new(0);
 static FG_SHOWN_ALL: AtomicU64 = AtomicU64::new(0);
+
+/// Frame-generation presents so far (for monitoring).
+pub fn fg_shown_all() -> u64 { FG_SHOWN_ALL.load(Relaxed) }
+pub fn fg_on_all() -> u64 { FG_ON_ALL.load(Relaxed) }
 /// Upscalings noted so far (their ids).
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 /// [`check`] presents from its one thread, with nothing else submitting.
