@@ -331,7 +331,7 @@ fn load_mods() {
         fn LoadLibraryW(name: *const u16) -> *mut core::ffi::c_void;
     }
     let Some(dir) = std::env::var_os("LOCALAPPDATA")
-        .map(|d| std::path::PathBuf::from(d).join("victory").join("mods"))
+        .map(|d| std::path::PathBuf::from(d).join("foxhound").join("mods"))
     else {
         return;
     };

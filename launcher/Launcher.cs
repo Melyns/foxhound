@@ -490,7 +490,7 @@ namespace Foxhound
                 new Opt("profile", "Profile", false, "1",
                     new string[] { "1", "2", "3", "4" },
                     new string[] { "Profile 1 (the saves so far)", "Profile 2", "Profile 3", "Profile 4" },
-                    "Separate players on one PC: each profile has its own saves and game settings (a data folder of its own under %LOCALAPPDATA%\victory), and its own name in the game (Player, Player 2, ...). Profile 1 is the folder every earlier version used."),
+                    "Separate players on one PC: each profile has its own saves and game settings (a data folder of its own under %LOCALAPPDATA%\foxhound), and its own name in the game (Player, Player 2, ...). Profile 1 is the folder every earlier version used."),
                 new Opt("priority", "Process priority", true, "normal",
                     new string[] { "normal", "above", "high" },
                     new string[] { "Normal", "Above normal", "High" },
@@ -557,7 +557,7 @@ namespace Foxhound
         }
 
         // Where the layer keeps its caches unless told otherwise (victory-core's default).
-        public static readonly string DefaultCacheDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory", "cache");
+        public static readonly string DefaultCacheDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "foxhound", "cache");
 
         // The cache folder chosen in the launcher, if it is still there ("": the default).
         public static string CacheDir(Store s)
@@ -633,7 +633,7 @@ namespace Foxhound
             string profile = s.Get("profile", "1");
             if (profile == "2" || profile == "3" || profile == "4")
             {
-                env["VICTORY_DATA_DIR"] = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory", "data-profile" + profile);
+                env["VICTORY_DATA_DIR"] = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "foxhound", "data-profile" + profile);
                 env["VICTORY_GAMERTAG"] = "Player " + profile;
             }
             if (s.Get("log", "full") == "warn") env["VICTORY_LOG"] = "warn";
@@ -680,181 +680,6 @@ namespace Foxhound
             foreach (string e in exes)
                 if (Path.GetFileName(e).StartsWith("game", StringComparison.OrdinalIgnoreCase)) { game = e; games++; }
             return games == 1 ? game : null;
-        }
-    }
-
-    // The "Recommended settings" button: looks at the graphics card (model, memory), the monitor (pixels, refresh
-    // rate), the RAM, the processor's threads and Windows' GPU scheduling, and picks the lists' values for the
-    // highest frame rate that keeps the picture. Measured on one PC only (RTX 4070 SUPER 12 GB, 1440p, 32 GB,
-    // 16 threads): what is chosen for other hardware follows the rules below, not tests, and the window says so.
-    static class Recommended
-    {
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-        struct DevMode
-        {
-            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
-            public short SpecVersion, DriverVersion, Size, DriverExtra;
-            public int Fields, PositionX, PositionY, DisplayOrientation, DisplayFixedOutput;
-            public short Color, Duplex, YResolution, TTOption, Collate;
-            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string FormName;
-            public short LogPixels;
-            public int BitsPerPel, PelsWidth, PelsHeight, DisplayFlags, DisplayFrequency;
-            public int ICMMethod, ICMIntent, MediaType, DitherType, Reserved1, Reserved2, PanningWidth, PanningHeight;
-        }
-
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettingsW(string device, int mode, ref DevMode dm);
-
-        // The primary monitor's mode in real pixels (whatever Windows' scaling is) and its refresh rate; zeros: not known.
-        public static void Monitor(out int width, out int height, out int hz)
-        {
-            width = height = hz = 0;
-            try
-            {
-                DevMode dm = new DevMode();
-                dm.Size = (short)Marshal.SizeOf(typeof(DevMode));
-                if (EnumDisplaySettingsW(null, -1, ref dm)) { width = dm.PelsWidth; height = dm.PelsHeight; hz = dm.DisplayFrequency; }
-            }
-            catch (Exception) { }
-        }
-
-        // 20, 30, 40, 50 for a GeForce RTX card of that series; 0: another card.
-        static int RtxSeries(Card card)
-        {
-            if (!card.Nvidia) return 0;
-            System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(card.Name, @"RTX\s*(\d\d)\d\d");
-            return m.Success ? int.Parse(m.Groups[1].Value) : 0;
-        }
-
-        // Windows' hardware-accelerated GPU scheduling, which DLSS Frame Generation needs: 1 on, 0 off, -1 not known.
-        static int GpuScheduling()
-        {
-            try
-            {
-                using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\GraphicsDrivers"))
-                {
-                    object v = k == null ? null : k.GetValue("HwSchMode");
-                    if (v == null) return -1;
-                    return Convert.ToInt32(v) == 2 ? 1 : 0;
-                }
-            }
-            catch (Exception) { return -1; }
-        }
-
-        // What was found, the values to set (list key, value) in the lists' order, and what the user should know.
-        public static List<KeyValuePair<string, string>> For(Store store, Card card, out string found, List<string> notes)
-        {
-            int width, height, hz;
-            Monitor(out width, out height, out hz);
-            double ram = MemoryCheck.RamGb();
-            int threads = Environment.ProcessorCount;
-            found = string.Format("Graphics card: {0}\nMonitor: {1}\nRAM: {2}\nProcessor: {3} threads",
-                card.Gb > 0 ? string.Format("{0}, {1:0.#} GB", card.Name, card.Gb) : "not found",
-                width > 0 ? string.Format("{0} x {1}{2}", width, height, hz > 1 ? ", " + hz + " Hz" : "") : "not found",
-                // (Windows reports a little less than is installed: 31.2 of 32 GB.)
-                ram > 0 ? string.Format("{0:0} GB", Math.Ceiling(ram)) : "not found",
-                threads);
-            List<KeyValuePair<string, string>> picks = new List<KeyValuePair<string, string>>();
-            // The console profile and the output: by the card's memory, then by the monitor (v0.8.2 tiers; measured on a
-            // 12 GB card only, the others follow from memory use: the Series X profile takes about 11.6 GB at 1440p).
-            string res = store.Get("resolution", "1440");
-            if (card.Gb <= 0) notes.Add("No graphics card was found: the resolution is left as it is.");
-            else if (card.Gb < 10)
-            {
-                res = "1080";
-                notes.Add(string.Format("{0:0} GB of card memory: the Series S profile (1080p inside), the lightest on memory. Close other programs that use the graphics card.", card.Gb));
-            }
-            else if (card.Gb >= 15.5 && height >= 2160)
-            {
-                res = "4k";
-                notes.Add("4K monitor and 16 GB or more of card memory: 4K output. Not tested on the development PC, which has a 1440p monitor.");
-            }
-            else
-            {
-                res = "1440";
-                if (height > 0 && height < 1440) notes.Add(string.Format("The monitor is {0} x {1}: the 1440p picture is scaled to it.", width, height));
-                else if (height >= 2160) notes.Add("4K monitor, but under 16 GB of card memory: 1440p, scaled to the monitor.");
-            }
-            picks.Add(new KeyValuePair<string, string>("resolution", res));
-            // DLSS: the scene's size. The processor is the limit on the tested PC, so the sharper modes cost little.
-            bool usable = Settings.DlssUsable(store, card);
-            int series = RtxSeries(card);
-            bool generate = false;
-            if (usable)
-            {
-                // Under 10 GB: Performance (memory); 10 to 19 GB: Balanced (4K: Performance); 20 GB and more: Quality (4K: Balanced).
-                string mode = card.Gb > 0 && card.Gb < 10 ? "performance"
-                    : card.Gb >= 19.5 ? (res == "4k" ? "balanced" : "quality")
-                    : res == "4k" ? "performance" : "balanced";
-                picks.Add(new KeyValuePair<string, string>("dlss", mode));
-                // Frame Generation: left off. On the tested PC (2026-11-29) it held the title at 14 fps (the present
-                // call blocked about 67 ms a frame), cost 1.4 GB of card memory and smeared the interface when
-                // the picture without it was missing.
-                if (series >= 40)
-                    notes.Add("Frame Generation is left off: on the tested PC it dropped the game to 14 fps and smeared the interface. It can still be turned on by hand.");
-                picks.Add(new KeyValuePair<string, string>("framegen", generate ? "1" : "0"));
-            }
-            else if (card.Nvidia && series >= 20 && Settings.StreamlineDir(store).Length == 0)
-                notes.Add("DLSS is not set up: choose the Streamline folder above, then press this button again.");
-            // 60: the title's limit lifted. On the tested PC (2026-11-30, 300 s from the bench save) gameplay went from
-            // 30.0 to 38.8 fps median (never under 33.5 there), busy scenes from 30.0 to 31.7, the picture the same.
-            // The two stops with 60 (issue #9) were PCs short of memory for programs: 60 only with 30 GB of RAM or
-            // more and 12 processor threads or more.
-            // v0.8.2 (user's choice, 2026-11-30): a steady 30 is recommended for everyone; 60 raises light scenes
-            // only and makes the rate swing between them and busy ones.
-            picks.Add(new KeyValuePair<string, string>("fps", "title"));
-            if (ram >= 30 && threads >= 12) notes.Add("Frame rate 30, steady. 60 can be chosen by hand: more frames in light scenes (about 39 fps tested), busy city scenes stay near 20-30, so the rate swings.");
-            else notes.Add("Frame rate 30, steady (60 also needs 30 GB of RAM and 12 processor threads or more).");
-            picks.Add(new KeyValuePair<string, string>("vram", "auto"));
-            picks.Add(new KeyValuePair<string, string>("textures", "auto"));
-            picks.Add(new KeyValuePair<string, string>("ambient", "0.8"));
-            // v0.8.2 fixed the water's dark blocks: its lighting is on again for everyone.
-            picks.Add(new KeyValuePair<string, string>("water", "light"));
-            if (card.Amd) notes.Add("AMD card: no DLSS; the game's own FidelityFX upscaling is used. AMD FSR 3 frame generation can be turned on by hand (smoother, some artefacts in rain and on edges).");
-            if (generate) notes.Add("Frame rate 30 with Frame Generation: 60 frames a second are shown.");
-            if (ram > 0 && ram < 30) notes.Add(string.Format("{0:0} GB of RAM: the tested PC has 32 GB, and the game uses about 48 GB of memory in all. The page file must cover the rest (Play warns when it cannot).", ram));
-            if (threads < 12) notes.Add(string.Format("{0} processor threads (tested: 16): the processor is the limit in busy scenes, expect under 30 fps there.", threads));
-            return picks;
-        }
-
-        // Shows what was found and what would change, and sets it if the user agrees. Whether anything was set.
-        // `quiet`: nothing is shown when the settings are the recommended ones already (the first start's look).
-        public static bool Ask(IWin32Window owner, Store store, Card card, bool quiet)
-        {
-            string found;
-            List<string> notes = new List<string>();
-            List<KeyValuePair<string, string>> picks = For(store, card, out found, notes);
-            Opt[] options = Settings.Options(card);
-            StringBuilder text = new StringBuilder();
-            text.Append("Found on this PC\n").Append(found).Append("\n\nRecommended\n");
-            int changes = 0;
-            foreach (KeyValuePair<string, string> pick in picks)
-            {
-                Opt o = Array.Find(options, delegate(Opt x) { return x.Key == pick.Key; });
-                if (o == null) continue;
-                int to = Array.IndexOf(o.Values, pick.Value), from = Array.IndexOf(o.Values, store.Get(o.Key, o.Otherwise));
-                if (to < 0) continue;
-                text.Append(o.Label).Append(": ").Append(o.Names[to]);
-                if (from != to) { changes++; text.Append("   (now: ").Append(from < 0 ? "?" : o.Names[from]).Append(")"); }
-                text.Append("\n");
-            }
-            if (notes.Count > 0)
-            {
-                text.Append("\nNotes\n");
-                foreach (string note in notes) text.Append("- ").Append(note).Append("\n");
-            }
-            text.Append("\nMeasured on one PC (RTX 4070 SUPER 12 GB, 1440p). For other hardware these are rules, not test results.");
-            if (changes == 0)
-            {
-                if (quiet) return false;
-                MessageBox.Show(owner, text + "\n\nThe settings are these already.", "Recommended settings", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return false;
-            }
-            if (MessageBox.Show(owner, text + string.Format("\n\nSet {0}?", changes == 1 ? "this 1 setting" : "these " + changes + " settings"),
-                    "Recommended settings", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
-                return false;
-            foreach (KeyValuePair<string, string> pick in picks) store.Set(pick.Key, pick.Value);
-            store.Save();
-            return true;
         }
     }
 
@@ -1479,10 +1304,6 @@ namespace Foxhound
             BackColor = Theme.Back;
             AutoScaleMode = AutoScaleMode.None;
             const int w = 600, x = 28;
-            Label head = Theme.Label("Foxhound", Theme.Head, Theme.Text);
-            head.Location = new Point(x, 18);
-            Label sub = Theme.Label("Runs your own copy of the title. No game files are included.", Theme.Small, Theme.Dim);
-            sub.Location = new Point(x + 2, 56);
             int y = 88;
             gameBox = PathRow("Game folder", x, y, w, PickGame);
             y += 34;
@@ -1511,29 +1332,15 @@ namespace Foxhound
             status.Location = new Point(x, y); status.Size = new Size(w, 34);
             y += 38;
             Button play = Theme.Button("Play", true);
-            play.Location = new Point(x, y); play.Size = new Size(200, 40);
-            Button keys = Theme.Button("Controls", false);
-            keys.Location = new Point(x + 212, y + 3); keys.Width = 104;
-            keys.Click += delegate { using (ControlsForm f = new ControlsForm(false)) f.ShowDialog(this); };
+            play.Location = new Point(x, y); play.Size = new Size(120, 40);
             play.Click += delegate { Play(); };
-            Button shortcut = Theme.Button("Desktop shortcut", false);
-            shortcut.Location = new Point(x + 324, y + 3); shortcut.Width = 128;
-            shortcut.Click += delegate { status.Text = MakeShortcut() ? "A shortcut to this launcher is on the desktop." : "The shortcut could not be made."; };
+            Button keys = Theme.Button("Controls", false);
+            keys.Location = new Point(x + 132, y + 3); keys.Width = 104;
+            keys.Click += delegate { using (ControlsForm f = new ControlsForm(false)) f.ShowDialog(this); };
             Button logs = Theme.Button("Logs", false);
-            logs.Location = new Point(x + 460, y + 3); logs.Width = 64;
+            logs.Location = new Point(x + 248, y + 3); logs.Width = 64;
             logs.Click += delegate { Directory.CreateDirectory(Store.LogDir); Process.Start("explorer.exe", "\"" + Store.LogDir + "\""); };
-            Button quit = Theme.Button("Close", false);
-            quit.Location = new Point(x + 532, y + 3); quit.Width = 68;
-            quit.Click += delegate { Close(); };
-            // Looks at the card, the monitor, the RAM and the processor, and sets the lists (after asking).
-            Button recommend = Theme.Button("Recommended settings", false);
-            recommend.Location = new Point(x + w - 176, 22); recommend.Size = new Size(176, 30);
-            recommend.Enter += delegate { panel.Hint.Text = "Checks this PC (graphics card and its memory, monitor resolution and refresh rate, RAM, processor threads, Windows' GPU scheduling) and proposes the settings for the highest frame rate that keeps the picture. Nothing changes before you agree."; };
-            recommend.Click += delegate
-            {
-                if (Recommended.Ask(this, store, card, false)) { panel.Fill(); status.Text = "The recommended settings are set."; }
-            };
-            Controls.AddRange(new Control[] { head, sub, recommend, panel, extraLabel, extraBox, status, play, keys, shortcut, logs, quit });
+            Controls.AddRange(new Control[] { panel, extraLabel, extraBox, status, play, keys, logs });
             ClientSize = new Size(w + 2 * x, y + 62);
             AcceptButton = play;
             watch.Interval = 40;
@@ -1546,6 +1353,12 @@ namespace Foxhound
                 if (game != null && !quitting) { e.Cancel = true; Hide(); }
             };
             ShowPaths();
+            gameBox.Leave += delegate { CommitGamePath(); };
+            gameBox.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { CommitGamePath(); e.Handled = true; e.SuppressKeyPress = true; } };
+            streamlineBox.Leave += delegate { CommitStreamlinePath(); };
+            streamlineBox.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { CommitStreamlinePath(); e.Handled = true; e.SuppressKeyPress = true; } };
+            cacheBox.Leave += delegate { CommitCachePath(); };
+            cacheBox.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { CommitCachePath(); e.Handled = true; e.SuppressKeyPress = true; } };
             panel.Fill();
         }
 
@@ -1554,7 +1367,7 @@ namespace Foxhound
             Label l = Theme.Label(label, Theme.Body, Theme.Text);
             l.Location = new Point(x, y + 5);
             TextBox t = new TextBox();
-            t.ReadOnly = true; t.BackColor = Theme.Panel; t.ForeColor = Theme.Text; t.BorderStyle = BorderStyle.FixedSingle;
+            t.BackColor = Theme.Panel; t.ForeColor = Theme.Text; t.BorderStyle = BorderStyle.FixedSingle;
             t.Font = Theme.Body;
             t.Location = new Point(x + 130, y + 1); t.Width = w - 130 - 96;
             Button b = Theme.Button("Change...", false);
@@ -1567,11 +1380,57 @@ namespace Foxhound
         void ShowPaths()
         {
             string exe = store.Get("game_exe", "");
-            gameBox.Text = exe.Length > 0 ? Path.GetDirectoryName(exe) : "(not set)";
+            gameBox.Text = exe.Length > 0 ? Path.GetDirectoryName(exe) : "";
             string sl = Settings.StreamlineDir(store);
-            streamlineBox.Text = sl.Length > 0 ? sl : "(not set: no DLSS)";
+            streamlineBox.Text = sl.Length > 0 ? sl : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "foxhound", "Streamline");
             string cache = Settings.CacheDir(store);
-            cacheBox.Text = cache.Length > 0 ? cache : "(default: " + Settings.DefaultCacheDir + ")";
+            cacheBox.Text = cache.Length > 0 ? cache : Settings.DefaultCacheDir;
+        }
+
+        void CommitGamePath()
+        {
+            string text = gameBox.Text.Trim().Trim('"');
+            if (text.Length == 0 || text.StartsWith("(")) return;
+            string exe = File.Exists(text) ? text : (Directory.Exists(text) ? Settings.FindExecutable(text) : null);
+            if (exe != null)
+            {
+                store.Set("game_exe", Path.GetFullPath(exe));
+                store.Save();
+                status.Text = "";
+            }
+            else status.Text = "No game executable found in that folder (or one below).";
+            ShowPaths();
+        }
+
+        void CommitStreamlinePath()
+        {
+            string text = streamlineBox.Text.Trim().Trim('"');
+            if (text.Length == 0 || text.StartsWith("(")) return;
+            if (!Directory.Exists(text)) { status.Text = "That Streamline folder does not exist."; ShowPaths(); return; }
+            string found = InterposerFolder(text, 3);
+            if (found == null) { status.Text = "No sl.interposer.dll in that folder or below."; ShowPaths(); return; }
+            store.Set("streamline_dir", found);
+            if (store.Get("dlss", "off") == "off") store.Set("dlss", "balanced");
+            store.Save();
+            status.Text = "";
+            ShowPaths();
+            panel.Fill();
+        }
+
+        void CommitCachePath()
+        {
+            string text = cacheBox.Text.Trim().Trim('"');
+            if (text.Length == 0 || text.StartsWith("(")) return;
+            if (!Path.IsPathRooted(text)) { status.Text = "Enter a full path to the cache folder."; ShowPaths(); return; }
+            try { text = Path.GetFullPath(text); }
+            catch (Exception) { status.Text = "That cache path is not valid."; ShowPaths(); return; }
+            bool isDefault = string.Equals(text.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                Settings.DefaultCacheDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                StringComparison.OrdinalIgnoreCase);
+            store.Set("cache_dir", isDefault ? "" : text);
+            store.Save();
+            status.Text = "";
+            ShowPaths();
         }
 
         void FirstStart()
@@ -1582,25 +1441,6 @@ namespace Foxhound
                 return;
             }
             string exe = store.Get("game_exe", "");
-            if (exe.Length == 0 || !File.Exists(exe))
-            {
-                MessageBox.Show(this, "Welcome.\n\nChoose the folder that holds your own copy of the title (the folder with its .exe). It is asked once.", "Foxhound", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                PickGame();
-            }
-            if (store.Get("shortcut_made", "0") != "1" && File.Exists(store.Get("game_exe", "")))
-            {
-                if (MakeShortcut()) status.Text = "A shortcut to this launcher was put on the desktop.";
-                store.Set("shortcut_made", "1");
-                store.Save();
-            }
-            // Once, at the first start that has a game folder: this PC is looked at and settings are proposed
-            // (not when a shortcut starts the game at once).
-            if (!playAtOnce && store.Get("recommended_asked", "0") != "1" && File.Exists(store.Get("game_exe", "")))
-            {
-                store.Set("recommended_asked", "1");
-                store.Save();
-                if (Recommended.Ask(this, store, card, true)) { panel.Fill(); status.Text = "The recommended settings are set."; }
-            }
             if (playAtOnce && File.Exists(store.Get("game_exe", ""))) Play();
         }
 
@@ -1695,21 +1535,6 @@ namespace Foxhound
                 ShowPaths();
                 panel.Fill();
             }
-        }
-
-        bool MakeShortcut()
-        {
-            try
-            {
-                string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Foxhound.lnk");
-                IShellLinkW link = (IShellLinkW)new ShellLinkObject();
-                link.SetPath(Application.ExecutablePath);
-                link.SetWorkingDirectory(here);
-                link.SetDescription("Foxhound launcher");
-                ((System.Runtime.InteropServices.ComTypes.IPersistFile)link).Save(path, false);
-                return true;
-            }
-            catch (Exception) { return false; }
         }
 
         // ---- preparing and starting ----
