@@ -1436,7 +1436,6 @@ namespace Foxhound
         readonly Card card = Card.Detect();
         readonly string here = Path.GetDirectoryName(Application.ExecutablePath);
         readonly TextBox gameBox, streamlineBox, cacheBox, extraBox;
-        readonly CheckBox skipWarm;
         readonly Label status;
         readonly OptionsPanel panel;
         readonly System.Windows.Forms.Timer watch = new System.Windows.Forms.Timer();
@@ -1507,14 +1506,6 @@ namespace Foxhound
             extraBox.Enter += delegate { panel.Hint.Text = "One NAME=value a line, for example AMBIENT=0.6 (VICTORY_ is put in front). The switches are described in the README and in the code where each is read. They override the lists above."; };
             extraBox.Leave += delegate { store.Set("extra", extraBox.Text.Replace("\r", "")); store.Save(); };
             y += 60;
-            skipWarm = new CheckBox();
-            skipWarm.Text = "Skip pipeline precompile (dev: compile on demand)";
-            skipWarm.AutoSize = true;
-            skipWarm.ForeColor = Theme.Text;
-            skipWarm.Location = new Point(x, y);
-            skipWarm.Checked = store.Get("skip_warm", "0") == "1";
-            skipWarm.CheckedChanged += delegate { store.Set("skip_warm", skipWarm.Checked ? "1" : "0"); store.Save(); };
-            y += 24;
             status = new Label();
             status.Font = Theme.Small; status.ForeColor = Theme.Accent;
             status.Location = new Point(x, y); status.Size = new Size(w, 34);
@@ -1741,7 +1732,6 @@ namespace Foxhound
             }
             Dictionary<string, string> env = Settings.Environment_(store, card);
             env["VICTORY_GAME_DIR"] = Path.GetDirectoryName(exe);
-            env["VICTORY_SKIP_WARM"] = skipWarm.Checked ? "1" : "0";
             string console = Settings.SeriesS(store) ? "series-s" : "series-x";
             cancelled = false;
             loading = new LoadingForm();
@@ -1814,15 +1804,8 @@ namespace Foxhound
                     if (last > 0) { int t = last; Ui(delegate { store.Set("shader_total", t.ToString()); store.Save(); }); }
                 }
                 began = DateTime.Now;
-                int known = -1;
-                string skipWarmValue = "";
-                if (toolEnv.TryGetValue("VICTORY_SKIP_WARM", out skipWarmValue) && skipWarmValue == "1")
-                {
-                    Stage("Compiling pipelines", "Skipped (dev mode). Pipelines compile as scenes need them.", -1, 0);
-                }
-                else
-                {
                 Stage("Compiling pipelines", "Those earlier runs asked for. Seconds; much longer after an update of Foxhound or of the graphics driver.", -1, 0);
+                int known = -1;
                 Ui(delegate { if (loading != null) loading.CanSkip(true); });
                 RunTool("warm", toolEnv, prepLog, delegate(string line)
                 {
@@ -1838,7 +1821,6 @@ namespace Foxhound
                     Stage("Compiling pipelines", string.Format("{0:N0} of {1:N0}, {2}.", done, all, rest) + slow, done, all);
                 });
                 Ui(delegate { if (loading != null) loading.CanSkip(false); });
-                }
                 if (cancelled) { Ui(delegate { BackToLauncher("Cancelled."); }); return; }
                 if (prepareOnly)
                 {
